@@ -20,9 +20,9 @@ object ZinkProbe {
         val ldPath = envVars.get("LD_LIBRARY_PATH").ifEmpty { imageFsRoot + "/usr/lib:/system/lib64" }
         val key = envVars.get("VK_ICD_FILENAMES") + "|" + envVars.get("ADRENOTOOLS_DRIVER_PATH") + "|" +
                 envVars.get("ADRENOTOOLS_DRIVER_NAME") + "|" + ldPath + "|" + binary.lastModified()
-        synchronized(cache) { cache[key]?.let { return it } }
+        synchronized(cache) { cache[key]?.let { return it.ifEmpty { null } } }
         val blocker = runProbe(context, binary, imageFsRoot, envVars, ldPath)
-        synchronized(cache) { cache[key] = blocker }
+        synchronized(cache) { cache[key] = blocker ?: "" }
         return blocker
     }
 
