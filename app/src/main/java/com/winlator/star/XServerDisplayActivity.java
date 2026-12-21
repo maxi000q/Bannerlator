@@ -17034,6 +17034,12 @@ return true;
                     "unsupported: yserver has no server-side GLX on Android (EGL route only)");
         }
         if (decision != null && decision.getOn()) {
+            String zinkBlocker = com.winlator.star.core.ZinkProbe.zinkBlocker(this,
+                    imageFs.getRootDir().getPath(), envVars);
+            if (zinkBlocker != null)
+                decision = new com.winlator.star.core.FastOpenGL.X11Decision(null, "unsupported: " + zinkBlocker);
+        }
+        if (decision != null && decision.getOn()) {
             boolean egl = decision.route == com.winlator.star.core.FastOpenGL.Route.EGL;
             detail = com.winlator.star.core.X11Egl.apply(this, envVars, imageFs.getRootDir().getPath() + "/usr/lib", egl);
             if (detail == null) {

@@ -24,6 +24,7 @@ add_subdirectory(bl-steam-host)
 # banner-gfx-layer: the graphics tag Vulkan layer for the HUD (libbanner_gfx_layer.so, staged into
 # imagefs at launch by ImageFsInstaller.installGfxTagLayer).
 add_subdirectory(banner-gfx-layer)
+add_subdirectory(zinkprobe)
 # lsfg-vk is built separately by build-lsfg.yml (standalone cmake)
 # and its .so is copied to jniLibs. AGP's cmake integration enables
 # clang-tidy which fails on NDK cross-compile of the lsfg-vk headers.
