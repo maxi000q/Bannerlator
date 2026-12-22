@@ -10003,6 +10003,39 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
     }
 
+    /** The ddraw wrapper pick (CnC-DDraw / Dd7To9 / Dgvoodoo / D7VK; from dxwrapperConfig's "ddrawrapper",
+     *  the same value the DXVK/VEGAS branches install): when a wrapper other than "none" is active on the
+     *  WineD3D route, WINEDLLOVERRIDES gains ddraw=n,b so the native ddraw.dll the prefix now ships
+     *  actually WINS the load order over Wine's builtin of the same name. Runs after both user env
+     *  merges (container, shortcut), like the BANNERIN helpers, so a WINEDLLOVERRIDES the user typed
+     *  themselves wins: only a user entry that says nothing about ddraw is appended to. One line in the
+     *  session log mirrors what happened. */
+    private void applyDdrawWrapperEnv(EnvVars envVars) {
+        try {
+            String ddrawrapper = dxwrapperConfig != null ? dxwrapperConfig.get("ddrawrapper") : null;
+            boolean dxvkOrVegas = dxwrapper != null && (dxwrapper.contains("dxvk") || dxwrapper.contains("vegas"));
+            if (ddrawrapper == null || ddrawrapper.isEmpty() || ddrawrapper.contains("None")
+                    || dxvkOrVegas) {
+                // The DXVK/VEGAS routes already land their ddraw wrapper through the user.reg
+                // "native,builtin" entries WineUtils writes; only the WineD3D route needs the env.
+                return;
+            }
+            String before = envVars.has("WINEDLLOVERRIDES") ? envVars.get("WINEDLLOVERRIDES") : "";
+            if (com.winlator.star.core.GameXInputDlls.named(before).containsKey("ddraw")) {
+                logSessionLine("ddraw", "ddraw wrapper " + ddrawrapper + ": your WINEDLLOVERRIDES entry for ddraw kept ("
+                        + before + ")");
+                return;
+            }
+            String value = before;
+            if (!value.isEmpty() && !value.endsWith(";")) value += ";";
+            envVars.put("WINEDLLOVERRIDES", value + "ddraw=n,b");
+            logSessionLine("ddraw", "ddraw wrapper " + ddrawrapper + " active: ddraw=n,b added to WINEDLLOVERRIDES"
+                    + (before.isEmpty() ? "" : " (after your " + before + ")"));
+        } catch (Throwable t) {
+            Log.w("XServerDisplayActivity", "ddraw wrapper environment failed", t);
+        }
+    }
+
     /** Controller input log (core.ControllerLog), when the Log Manager switch is on: the rest of the launch's
      *  controller setup, the evdev layer's diagnostics (FAKE_EVDEV_LOG=1, written at attach / probe / loss)
      *  and the guest's output, of which only the controller lines are kept. Launch worker thread, after
@@ -13108,6 +13141,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             applyUnrealHdrEnv(envVars);
             applyBannerinXInputEnv(envVars);
             applyBannerinDInputEnv(envVars);
+            applyDdrawWrapperEnv(envVars);
             applyD3DGearHookEnv(envVars);
             applyVkd3dGameLevelEnv(envVars);
             applyControllerLogEnv(envVars);
@@ -16861,6 +16895,39 @@ return true;
 } else if (dxwrapper.contains("wined3d")) {
     Log.d(TAG, "Restoring original DLL files for wined3d.");
     restoreOriginalDllFiles(dlls);
+    // The ddraw wrapper pick (CnC-DDraw / Dd7To9 / …) applies to WineD3D too, but this branch used
+    // to stop at the builtin restore — so the native ddraw.dll never landed in the prefix and the
+    // game silently ran Wine's builtin DDRAW → wined3d GL. Extract the chosen wrapper exactly like
+    // the DXVK branch does (same archive, same CNC config var, same "none" restore rule).
+    String ddrawrapper = dxwrapperConfig.get("ddrawrapper");
+    if (ddrawrapper != null && !ddrawrapper.isEmpty() && !ddrawrapper.contains("None")) {
+        if (ddrawrapper.equals("cnc-ddraw")) {
+            envVars.put("CNC_DDRAW_CONFIG_FILE", "C:\\windows\\syswow64\\ddraw.ini");
+        }
+        else if (ddrawrapper.equals("dgvoodoo")) {
+            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "ddrawrapper/dgvoodoo.tzst", windowsDir, onExtractFileListener);
+        }
+        else if (ddrawrapper.equals("d7vk")) {
+            File d7vkSyswow64 = new File(windowsDir, "syswow64");
+            new File(d7vkSyswow64, "ddraw_.dll").delete();
+            restoreOriginalDllFiles("ddraw.dll", "d3dimm.dll");
+            File d7vkBuiltinDdraw = new File(d7vkSyswow64, "ddraw.dll");
+            if (d7vkBuiltinDdraw.exists()) FileUtils.copy(d7vkBuiltinDdraw, new File(d7vkSyswow64, "ddraw_.dll"));
+            applyD7vk(windowsDir);
+        }
+        Log.d(TAG, "Extracting ddrawrapper " + ddrawrapper + " (wined3d)");
+        if (!ddrawrapper.equals("dgvoodoo") && !ddrawrapper.equals("d7vk")) {
+            TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "ddrawrapper/" + ddrawrapper + ".tzst", windowsDir, onExtractFileListener);
+        }
+        // The native ddraw.dll must also WIN the load order, not just sit in syswow64: the prefix
+        // ships Wine's builtin under the same name, and nothing in the WineD3D route had ever told
+        // Wine to prefer the native one (the DXVK/VEGAS routes rely on the user.reg
+        // "native,builtin" the WineD3D route never writes). Applied post-merge in
+        // applyDdrawWrapperEnv (after both user env strings), not here: this method runs BEFORE
+        // the user's env merge, which would otherwise overwrite the entry.
+    } else {
+        Log.d(TAG, "No ddraw wrapper selected for wined3d, keeping builtin ddraw");
+    }
         }
         return true;
     }
@@ -17038,6 +17105,12 @@ return true;
             zinkBlocker = com.winlator.star.core.ZinkProbe.zinkBlocker(this,
                     imageFs.getRootDir().getPath(), envVars);
             if (zinkBlocker != null) {
+                // An env override (BANNER_X11_GLX=1 / BANNER_X11_EGL=1) forces a route past the
+                // normal gate, but the probe's verdict about the Vulkan chain is just as true for
+                // it: drop the forced value too, or the guest routes GL straight back into the
+                // broken zink the override selected.
+                envVars.remove(com.winlator.star.core.X11Egl.ENV_GLX);
+                envVars.remove(com.winlator.star.core.X11Egl.ENV_OVERRIDE);
                 decision = new com.winlator.star.core.FastOpenGL.X11Decision(null, "unsupported: " + zinkBlocker);
                 envVars.remove("GALLIUM_DRIVER");
                 envVars.remove("MESA_LOADER_DRIVER_OVERRIDE");
