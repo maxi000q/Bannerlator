@@ -17033,12 +17033,20 @@ return true;
             decision = new com.winlator.star.core.FastOpenGL.X11Decision(null,
                     "unsupported: yserver has no server-side GLX on Android (EGL route only)");
         }
+        String zinkBlocker = null;
         if (decision != null && decision.getOn()) {
-            String zinkBlocker = com.winlator.star.core.ZinkProbe.zinkBlocker(this,
+            zinkBlocker = com.winlator.star.core.ZinkProbe.zinkBlocker(this,
                     imageFs.getRootDir().getPath(), envVars);
-            if (zinkBlocker != null)
+            if (zinkBlocker != null) {
                 decision = new com.winlator.star.core.FastOpenGL.X11Decision(null, "unsupported: " + zinkBlocker);
+                envVars.remove("GALLIUM_DRIVER");
+                envVars.remove("MESA_LOADER_DRIVER_OVERRIDE");
+                envVars.put("LIBGL_ALWAYS_SOFTWARE", "1");
+                envVars.put("GALLIUM_THREAD", "0");
+            }
         }
+        String detail = null;
+        String glxLine = null;
         if (decision != null && decision.getOn()) {
             boolean egl = decision.route == com.winlator.star.core.FastOpenGL.Route.EGL;
             detail = com.winlator.star.core.X11Egl.apply(this, envVars, imageFs.getRootDir().getPath() + "/usr/lib", egl);
@@ -17055,10 +17063,12 @@ return true;
                 + " | vsync off: " + applyGlLaunchSwitch(com.winlator.star.core.FastOpenGL.VSYNC_OFF);
         Log.i("XServerDisplayActivity", line + (detail != null ? " - " + detail : ""));
         if (glxLine != null) Log.i("XServerDisplayActivity", glxLine);
+        if (zinkBlocker != null) Log.i("XServerDisplayActivity", "gl fallback: LIBGL_ALWAYS_SOFTWARE=1 (zink unusable)");
         if (wineDebugWriter != null) {
             wineDebugWriter.println(line);
             if (detail != null) wineDebugWriter.println(detail);
             if (glxLine != null) wineDebugWriter.println(glxLine);
+            if (zinkBlocker != null) wineDebugWriter.println("gl fallback: LIBGL_ALWAYS_SOFTWARE=1 (zink unusable)");
         }
     }
 

@@ -51,25 +51,30 @@ object ZinkProbe {
                 proc.destroyForcibly()
                 "the Vulkan probe timed out"
             } else {
-                val line = proc.inputStream.bufferedReader().readLine()?.trim()
-                verdict(proc.exitValue(), line)
+                verdict(proc.exitValue(), proc.inputStream.bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() })
             }
         } catch (e: Exception) {
             "the Vulkan probe could not start: " + e.message
         }
     }
 
-    private fun verdict(code: Int, line: String?): String? = when (line) {
-        "ok" -> null
-        "no-null-descriptor" ->
-            "zink needs the nullDescriptor feature of robustness2, which this device's Vulkan driver does not provide"
-        "no-device" -> "no Vulkan device is reachable through the guest's driver chain"
-        "no-instance" -> "Vulkan instance creation failed through the guest's driver chain"
-        "no-loader" -> "the bundled Vulkan loader did not start"
-        "no-features2" -> "the driver does not expose vkGetPhysicalDeviceFeatures2"
-        else -> "the Vulkan probe exited with code $code"
-    }.also {
-        if (it == null) Log.i(TAG, "zink usable through the guest's Vulkan chain")
-        else Log.i(TAG, it)
+    private fun verdict(code: Int, lines: List<String>): String? {
+        val blocker = when {
+            lines.isEmpty() -> "the Vulkan probe exited with code $code and no output"
+            lines.contains("ok") -> null
+            lines.contains("nullDescriptor") -> "zink needs the nullDescriptor feature of robustness2, which this device's Vulkan driver does not provide"
+            lines.contains("logicOp") -> "zink needs the logicOp feature, which this device's Vulkan driver does not provide"
+            lines.contains("customBorderColors") -> "zink needs custom border colors, which this device's Vulkan driver does not provide"
+            lines.contains("lineRasterization") -> "zink needs line rasterization, which this device's Vulkan driver does not provide"
+            lines.contains("no-device-create") -> "the Vulkan device could not be created with the features zink needs"
+            lines.contains("no-device") -> "no Vulkan device is reachable through the guest's driver chain"
+            lines.contains("no-instance") -> "Vulkan instance creation failed through the guest's driver chain"
+            lines.contains("no-loader") -> "the bundled Vulkan loader did not start"
+            lines.contains("no-features2") -> "the driver does not expose vkGetPhysicalDeviceFeatures2"
+            else -> "the Vulkan probe exited with code $code: " + lines.joinToString(" ")
+        }
+        if (blocker == null) Log.i(TAG, "zink usable through the guest's Vulkan chain")
+        else Log.i(TAG, blocker)
+        return blocker
     }
 }

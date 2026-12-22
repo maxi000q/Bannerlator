@@ -24,8 +24,7 @@ int main(void) {
     }
 
     PFN_vkCreateInstance createInstance = (PFN_vkCreateInstance)gipa(NULL, "vkCreateInstance");
-    PFN_vkEnumeratePhysicalDevices enumerateDevices = (PFN_vkEnumeratePhysicalDevices)gipa(NULL, "vkEnumeratePhysicalDevices");
-    if (!createInstance || !enumerateDevices) {
+    if (!createInstance) {
         puts("no-loader");
         return 10;
     }
@@ -45,6 +44,13 @@ int main(void) {
     }
 
     PFN_vkDestroyInstance destroyInstance = (PFN_vkDestroyInstance)gipa(instance, "vkDestroyInstance");
+    PFN_vkEnumeratePhysicalDevices enumerateDevices =
+            (PFN_vkEnumeratePhysicalDevices)gipa(instance, "vkEnumeratePhysicalDevices");
+    if (!enumerateDevices) {
+        puts("no-instance");
+        destroyInstance(instance, NULL);
+        return 9;
+    }
 
     uint32_t count = 0;
     if (enumerateDevices(instance, &count, NULL) != VK_SUCCESS || count < 1) {
@@ -61,8 +67,10 @@ int main(void) {
         return 8;
     }
 
-    PFN_vkGetPhysicalDeviceFeatures2 getFeatures2 = (PFN_vkGetPhysicalDeviceFeatures2)gipa(instance, "vkGetPhysicalDeviceFeatures2");
-    if (!getFeatures2) getFeatures2 = (PFN_vkGetPhysicalDeviceFeatures2)gipa(instance, "vkGetPhysicalDeviceFeatures2KHR");
+    PFN_vkGetPhysicalDeviceFeatures2 getFeatures2 =
+            (PFN_vkGetPhysicalDeviceFeatures2)gipa(instance, "vkGetPhysicalDeviceFeatures2");
+    if (!getFeatures2)
+        getFeatures2 = (PFN_vkGetPhysicalDeviceFeatures2)gipa(instance, "vkGetPhysicalDeviceFeatures2KHR");
     if (!getFeatures2) {
         puts("no-features2");
         destroyInstance(instance, NULL);
@@ -70,12 +78,71 @@ int main(void) {
     }
 
     VkPhysicalDeviceRobustness2FeaturesEXT robustness2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT};
+    VkPhysicalDeviceCustomBorderColorFeaturesEXT borderColor = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
+    VkPhysicalDeviceLineRasterizationFeaturesEXT lineRasterization = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT};
     VkPhysicalDeviceFeatures2 features2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
     features2.pNext = &robustness2;
+    robustness2.pNext = &borderColor;
+    borderColor.pNext = &lineRasterization;
     getFeatures2(device, &features2);
 
-    int ok = robustness2.nullDescriptor != VK_FALSE;
-    puts(ok ? "ok" : "no-null-descriptor");
+    int missing = 0;
+    if (!robustness2.nullDescriptor) {
+        puts("nullDescriptor");
+        missing = 1;
+    }
+    if (!features2.features.logicOp) {
+        puts("logicOp");
+        missing = 1;
+    }
+    if (!borderColor.customBorderColors) {
+        puts("customBorderColors");
+        missing = 1;
+    }
+    if (!lineRasterization.bresenhamLines) {
+        puts("lineRasterization");
+        missing = 1;
+    }
+
+    if (!missing) {
+        PFN_vkCreateDevice createDevice = (PFN_vkCreateDevice)gipa(instance, "vkCreateDevice");
+        if (!createDevice) {
+            puts("no-instance");
+            destroyInstance(instance, NULL);
+            return 9;
+        }
+
+        VkDeviceQueueCreateInfo queueInfo = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+        float priority = 1.0f;
+        queueInfo.queueFamilyIndex = 0;
+        queueInfo.queueCount = 1;
+        queueInfo.pQueuePriorities = &priority;
+
+        VkPhysicalDeviceFeatures enabled = {0};
+        enabled.logicOp = VK_TRUE;
+
+        VkDeviceCreateInfo deviceInfo = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+        deviceInfo.queueCreateInfoCount = 1;
+        deviceInfo.pQueueCreateInfos = &queueInfo;
+        deviceInfo.pEnabledFeatures = &enabled;
+        deviceInfo.pNext = &robustness2;
+
+        VkDevice vkDevice = VK_NULL_HANDLE;
+        VkResult created = createDevice(device, &deviceInfo, NULL, &vkDevice);
+        if (created != VK_SUCCESS) {
+            puts("no-device-create");
+            destroyInstance(instance, NULL);
+            return 6;
+        }
+
+        PFN_vkDestroyDevice destroyDevice = (PFN_vkDestroyDevice)gipa(instance, "vkDestroyDevice");
+        if (destroyDevice && vkDevice != VK_NULL_HANDLE) destroyDevice(vkDevice, NULL);
+
+        puts("ok");
+        destroyInstance(instance, NULL);
+        return 0;
+    }
+
     destroyInstance(instance, NULL);
-    return ok ? 0 : 1;
+    return 1;
 }
