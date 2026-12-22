@@ -17045,8 +17045,6 @@ return true;
                 envVars.put("GALLIUM_THREAD", "0");
             }
         }
-        String detail = null;
-        String glxLine = null;
         if (decision != null && decision.getOn()) {
             boolean egl = decision.route == com.winlator.star.core.FastOpenGL.Route.EGL;
             detail = com.winlator.star.core.X11Egl.apply(this, envVars, imageFs.getRootDir().getPath() + "/usr/lib", egl);
